@@ -766,7 +766,7 @@ make batch ──▶ generated ──download ZIP──▶ exported ──(downl
 | Method & path | Permission | What it does |
 |---|---|---|
 | `GET /api/partner/wallet` | `wallet.self` + verified partner | My balance card (with rupees) |
-| `GET /api/partner/wallet/statement` | `wallet.self` + verified partner | My passbook; filters `type` (comma list), `direction`, `from`, `to` |
+| `GET /api/partner/wallet/statement` | `wallet.self` + verified partner | My passbook; filters `type` (comma list), `direction`, `from`, `to`. Scan lines carry `scan.imageUrl`; cash-out lines a `payout` summary (number, status, bank + last 4 or UPI, UTR, reasons; G11, DEC-318, DEC-321). Same line shape in the staff ledgers |
 | `GET /api/partners/:id/wallet` | `ledger.view` (scope) | A partner's balance card, or `wallet: null` + note if not verified; also `partner` (name, phone, business, zone) for staff without Partner 360 (DEC-256) |
 | `GET /api/partners/:id/ledger` | `ledger.view` (scope) | A partner's passbook (same filters) |
 | `POST /api/partners/:id/points-adjustment` | `ledger.adjust` | `{ direction, points, reason }` (reason 10–500); Admin + Rewards Sub-Admin; audited (DEC-135) |

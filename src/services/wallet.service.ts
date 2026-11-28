@@ -4,8 +4,9 @@ import type {
   Prisma,
   RewardsLedgerEntry,
 } from "../generated/prisma/client.js";
-import type { PermissionScope } from "../generated/prisma/enums.js";
+import type { PayoutStatus, PermissionScope } from "../generated/prisma/enums.js";
 import { ROLE } from "../config/roles.js";
+import { decryptValue } from "../lib/crypto/sensitiveData.js";
 import { logger } from "../lib/logger.js";
 import { prisma } from "../lib/prisma.js";
 import type { AuthUser } from "../middlewares/auth.js";
@@ -284,16 +285,38 @@ type LineRow = RewardsLedgerEntry & {
   };
 };
 
+/** What a scan line shows about its QR code (DEC-133; product photo DEC-321). */
+type ScanInfo = { code: string; productName: string; imageUrl: string };
+
+/**
+ * What a cash-out line shows about its payout, so the app's History needs no extra call
+ * (G11, DEC-318). The account is the copy made at request time; a bank account shows only
+ * its last 4 digits, a UPI ID is shown in full (as on the payout itself, DEC-083).
+ */
+type PayoutInfo = {
+  payoutNo: string;
+  status: PayoutStatus;
+  method: "bank" | "upi";
+  bankName: string | null;
+  accountLast4: string | null;
+  upiId: string | null;
+  transactionId: string | null;
+  declineReason: string | null;
+  failureReason: string | null;
+};
+
 /**
  * One statement line.
  * - "by" is the real staff name only for viewers allowed to see it; otherwise "JP Interio".
- * - Scan lines carry the product name and QR code (DEC-133); payout lines the request id.
+ * - Scan lines carry the product name, photo and QR code (DEC-133, DEC-321); payout lines
+ *   the payout id and a payout summary (G11, DEC-318).
  * - The across-partners ledger also shows the partner (DEC-134).
  */
 function toLine(
   row: LineRow,
   showStaffNames: boolean,
-  scans: Map<string, { code: string; productName: string }>
+  scans: Map<string, ScanInfo>,
+  payouts: Map<string, PayoutInfo>
 ) {
   const by = row.createdBy
     ? showStaffNames
@@ -323,6 +346,8 @@ function toLine(
     by,
     scan: row.sourceType === "scan" && row.sourceId ? (scans.get(row.sourceId) ?? null) : null,
     payoutId: row.sourceType === "payout" ? row.sourceId : null,
+    payout:
+      row.sourceType === "payout" && row.sourceId ? (payouts.get(row.sourceId) ?? null) : null,
     createdAt: row.createdAt,
   };
 }
@@ -363,19 +388,63 @@ async function listLedgerLines(
     prisma.rewardsLedgerEntry.count({ where }),
   ]);
 
-  // Scan lines: product name + QR code, in one query (DEC-133).
-  const scanIds = rows.flatMap((row) =>
-    row.sourceType === "scan" && row.sourceId ? [row.sourceId] : []
-  );
-  const scans = new Map<string, { code: string; productName: string }>();
-  if (scanIds.length > 0) {
-    const codes = await prisma.qrCode.findMany({
-      where: { id: { in: scanIds } },
-      select: { id: true, code: true, product: { select: { name: true } } },
+  // Scan lines: product name, photo + QR code; cash-out lines: the payout summary.
+  // One query each for the whole page, run together (DEC-133, DEC-318, DEC-321).
+  const idsOf = (sourceType: string) => [
+    ...new Set(
+      rows.flatMap((row) => (row.sourceType === sourceType && row.sourceId ? [row.sourceId] : []))
+    ),
+  ];
+  const scanIds = idsOf("scan");
+  const payoutIds = idsOf("payout");
+  const [codes, payoutRows] = await Promise.all([
+    scanIds.length > 0
+      ? prisma.qrCode.findMany({
+          where: { id: { in: scanIds } },
+          select: { id: true, code: true, product: { select: { name: true, imageUrl: true } } },
+        })
+      : [],
+    payoutIds.length > 0
+      ? prisma.payout.findMany({
+          where: { id: { in: payoutIds } },
+          select: {
+            id: true,
+            payoutNo: true,
+            status: true,
+            accountMethod: true,
+            accountBankName: true,
+            accountLast4: true,
+            accountValueEncrypted: true,
+            transactionId: true,
+            declineReason: true,
+            failureReason: true,
+          },
+        })
+      : [],
+  ]);
+
+  const scans = new Map<string, ScanInfo>();
+  for (const code of codes) {
+    scans.set(code.id, {
+      code: code.code,
+      productName: code.product.name,
+      imageUrl: code.product.imageUrl,
     });
-    for (const code of codes) {
-      scans.set(code.id, { code: code.code, productName: code.product.name });
-    }
+  }
+  const payouts = new Map<string, PayoutInfo>();
+  for (const payout of payoutRows) {
+    const isBank = payout.accountMethod === "bank";
+    payouts.set(payout.id, {
+      payoutNo: payout.payoutNo,
+      status: payout.status,
+      method: payout.accountMethod,
+      bankName: isBank ? payout.accountBankName : null,
+      accountLast4: isBank ? payout.accountLast4 : null,
+      upiId: isBank ? null : decryptValue(payout.accountValueEncrypted),
+      transactionId: payout.transactionId,
+      declineReason: payout.declineReason,
+      failureReason: payout.failureReason,
+    });
   }
 
   return {
@@ -383,7 +452,8 @@ async function listLedgerLines(
       toLine(
         options.withPartner ? row : { ...row, partner: undefined },
         options.showStaffNames,
-        scans
+        scans,
+        payouts
       )
     ),
     meta: pageMeta(query.page, query.limit, total),

@@ -63,11 +63,17 @@ export const listUsersSchemas = {
       .enum(["admin", "sub_admin", "zonal_head", "asm", "sales_executive"], "Unknown role")
       .optional(),
     zoneId: z.uuid("Invalid zone id").optional(),
-    status: z.enum(["active", "suspended", "deactivated"], "Unknown status").optional(),
+    /** `current` = active or suspended (not switched off), for the Org chart (DEC-328). */
+    status: z.enum(["active", "suspended", "deactivated", "current"], "Unknown status").optional(),
     /** Everyone directly under this manager. */
     managerId: z.uuid("Invalid manager id").optional(),
     /** Part of the name, phone or email (any case). */
     search: search.optional(),
+    /** `true` = each row also gets its team sizes (`team`), as on the profile (DEC-328). */
+    teamCounts: z
+      .enum(["true", "false"], "teamCounts must be true or false")
+      .optional()
+      .transform((value) => value === "true"),
   }),
 };
 

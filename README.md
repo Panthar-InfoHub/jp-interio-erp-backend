@@ -568,7 +568,7 @@ Admin ─┬─ Sub-Admins (no zone; work by areas)
 | `POST /api/zones/:id/deactivate`, `/reactivate` | Admin | Only an empty zone can be deactivated |
 | `POST /api/zones/:id/zonal-head` | Admin | Put a zoneless Zonal Head in charge; ASMs follow; the old one keeps no zone |
 | `POST /api/users` | Admin, Zonal Head, ASM | Add staff (role must be below yours; manager and zone filled in) |
-| `GET /api/users`, `GET /api/users/:id` | Admin, Zonal Head, ASM | Scoped list (filters) and detail (with team counts) |
+| `GET /api/users`, `GET /api/users/:id` | Admin, Zonal Head, ASM | Scoped list (filters) and detail (with team counts). List extras for the Org chart (DEC-328): `status=current` (active + suspended), `teamCounts=true` (each row gets `team`, same numbers as the detail's `counts`, one grouped query per role) |
 | `GET /api/users/picker` | Admin, Tasks / Requests Sub-Admins | Active field staff for "assign to" dropdowns |
 | `PATCH /api/users/:id` | Admin, Zonal Head | Name, phone, email (new phone → logged out) |
 | `PATCH /api/users/me` | Any staff | My own name and email (never the phone) |
@@ -1028,6 +1028,7 @@ Read-only: dashboards and CSV reports **never change business data**; the only w
 | Method & path | Permission | What it does |
 |---|---|---|
 | `GET /api/dashboard?period=today\|month\|all&rankAsmsBy=points\|scans\|newPartners` | `dashboard.view` (web and app) | My dashboard; `role` in the reply says which cards |
+| `GET /api/dashboard/scan-trend?days=7\|30\|90` | `dashboard.view`, web; **Admin and Zonal Head only** (others 403) | Scan trend chart (DEC-326): successful scans per India day for the last N days (today included, 0 on quiet days), `total`, `previousTotal` (the N days before), `changePercent` (1 decimal; null when the earlier period had 0). Zonal Head: scans made in their zone. Default 30 |
 | `GET /api/reports/scans.csv` | `reports.view`, web; Sub-Admin: Rewards or QR | One row per scan. Filters: `from`, `to`, `zoneId`, `productId`, `partnerId` |
 | `GET /api/reports/points-issued.csv` | `reports.view`, web; Sub-Admin: Rewards | One row per partner (totals) |
 | `GET /api/reports/payouts.csv` | `reports.view`, web; Sub-Admin: Rewards | One row per payout; `status` |

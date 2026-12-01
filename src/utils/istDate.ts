@@ -21,6 +21,13 @@ export function dateFromIso(value: string): Date {
   return new Date(`${value}T00:00:00.000Z`);
 }
 
+/** "2026-11-21" plus `days` calendar days (negative goes back), e.g. -6 → "2026-11-15". */
+export function addDaysIso(value: string, days: number): string {
+  const date = dateFromIso(value);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 /** A `@db.Date` value back to "2026-11-21" (null stays null). */
 export function isoFromDate(value: Date | null): string | null {
   return value ? value.toISOString().slice(0, 10) : null;

@@ -1,12 +1,18 @@
 import { ROLE, ROLES } from "../config/roles.js";
-import type { Prisma } from "../generated/prisma/client.js";
+import { Prisma } from "../generated/prisma/client.js";
 import type { SubAdminArea } from "../generated/prisma/enums.js";
 import { reportsDb } from "../lib/prisma.js";
 import type { AuthUser } from "../middlewares/auth.js";
 import { ForbiddenError } from "../utils/errors.js";
-import { dateFromIso, isoFromDate, todayInIst } from "../utils/istDate.js";
+import { addDaysIso, dateFromIso, isoFromDate, todayInIst } from "../utils/istDate.js";
 import { pointsToRupees } from "../utils/money.js";
-import { dormantCutoff, periodRange, type Period, type PeriodRange } from "../utils/period.js";
+import {
+  dormantCutoff,
+  istMidnight,
+  periodRange,
+  type Period,
+  type PeriodRange,
+} from "../utils/period.js";
 import type { AsmRanking } from "../validators/dashboard.schema.js";
 import { OPEN_REQUEST_WHERE } from "./request.service.js";
 import { scopeForPartners } from "./scope.service.js";
@@ -904,6 +910,64 @@ async function subAdminDashboard(db: Db, me: AuthUser, range: PeriodRange, cutof
   const areas = AREA_ORDER.filter((area) => me.subAdminAreas.includes(area));
   const cards = await Promise.all(areas.map((area) => areaCards(db, me, area, range, cutoff)));
   return { areas, cards: Object.fromEntries(areas.map((area, index) => [area, cards[index]])) };
+}
+
+// ---------------------------------------------------------------------------
+// Scan trend chart (DEC-326): successful scans per India day, Admin and Zonal Head.
+// ---------------------------------------------------------------------------
+
+/**
+ * GET /dashboard/scan-trend?days=7|30|90 (DEC-326). The last `days` India days (today
+ * included), one point per day (0 on quiet days), the total, and the change against the
+ * `days` days just before. Admin: every scan. Zonal Head: scans made in their zone (where
+ * they happened, DEC-222); no zone → zeros. Other roles: 403. Counted live (DEC-211)
+ * through the report connection (DEC-210), in one query over both periods.
+ */
+export async function getScanTrend(me: AuthUser, days: number, db: Db = reportsDb) {
+  if (me.roleId !== ROLE.ADMIN && me.roleId !== ROLE.ZONAL_HEAD) throw new ForbiddenError();
+
+  const now = new Date();
+  const today = todayInIst(now);
+  const firstDay = addDaysIso(today, -(days - 1));
+  const previousFirstDay = addDaysIso(firstDay, -days);
+  const zoneFilter =
+    me.roleId === ROLE.ZONAL_HEAD
+      ? Prisma.sql`AND zone_id = ${me.zoneId ?? NO_ZONE}::uuid`
+      : Prisma.empty;
+
+  // Uses the (scanned_at) / (zone_id, scanned_at) indexes; the day is the India calendar day.
+  const rows = await db.$queryRaw<{ day: string; scans: number }[]>`
+    SELECT to_char((scanned_at AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS day,
+           count(*)::int AS scans
+    FROM scans
+    WHERE scanned_at >= ${istMidnight(previousFirstDay)} AND scanned_at <= ${now}
+    ${zoneFilter}
+    GROUP BY 1`;
+  const byDay = new Map(rows.map((row) => [row.day, Number(row.scans)]));
+
+  const points = Array.from({ length: days }, (_, index) => {
+    const date = addDaysIso(firstDay, index);
+    return { date, scans: byDay.get(date) ?? 0 };
+  });
+  const total = points.reduce((sum, point) => sum + point.scans, 0);
+  let previousTotal = 0;
+  for (let index = 0; index < days; index++) {
+    previousTotal += byDay.get(addDaysIso(previousFirstDay, index)) ?? 0;
+  }
+  // Rounded to 1 decimal; null when the earlier period had no scans (no fair comparison).
+  const changePercent =
+    previousTotal === 0 ? null : Math.round(((total - previousTotal) / previousTotal) * 1000) / 10;
+
+  return {
+    days,
+    ...(me.roleId === ROLE.ZONAL_HEAD && { zoneId: me.zoneId }),
+    from: firstDay,
+    to: today,
+    total,
+    previousTotal,
+    changePercent,
+    points,
+  };
 }
 
 /**

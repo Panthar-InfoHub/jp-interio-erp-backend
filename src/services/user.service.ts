@@ -322,7 +322,8 @@ export async function listUsers(me: AuthUser, scope: PermissionScope, query: Lis
       {
         ...(query.role && { roleId: STAFF_ROLE_ID[query.role] }),
         ...(query.zoneId && { zoneId: query.zoneId }),
-        ...(query.status && { status: query.status }),
+        ...(query.status &&
+          (query.status === "current" ? NOT_DEACTIVATED : { status: query.status })),
         ...(query.managerId && { parentId: query.managerId }),
       },
       ...(query.search ? [searchStaff(query.search)] : []),
@@ -332,14 +333,112 @@ export async function listUsers(me: AuthUser, scope: PermissionScope, query: Lis
   const [users, total] = await Promise.all([
     prisma.user.findMany({
       where,
-      select: STAFF_FIELDS,
+      select: { ...STAFF_FIELDS, zoneId: true },
       orderBy: toPrismaOrderBy(query.sort),
       ...toPrismaPaging(query.page, query.limit),
     }),
     prisma.user.count({ where }),
   ]);
 
-  return { items: users.map(toStaff), meta: pageMeta(query.page, query.limit, total) };
+  const teams = query.teamCounts ? await teamCountsForPage(users) : null;
+  return {
+    items: users.map(({ zoneId: _zoneId, ...user }) => ({
+      ...toStaff(user),
+      ...(teams && { team: teams.get(user.id) ?? null }),
+    })),
+    meta: pageMeta(query.page, query.limit, total),
+  };
+}
+
+type TeamCounts = { asms?: number; salesExecutives?: number; partners: number };
+
+/**
+ * Team sizes for one page of the staff list (DEC-328), with the same meaning as the profile's
+ * `countTeam`: Zonal Head = ASMs, Sales Executives and partners in their zone (none without a
+ * zone); ASM = Sales Executives and partners under them; Sales Executive = partners assigned
+ * to them. Switched-off people are left out. One grouped query per role, not one per row.
+ * Admin and Sub-Admin rows get null (no team).
+ */
+async function teamCountsForPage(
+  users: { id: string; role: { id: number }; zoneId: string | null }[]
+): Promise<Map<string, TeamCounts | null>> {
+  const ids = (roleId: number) => users.filter((user) => user.role.id === roleId);
+  const heads = ids(ROLE.ZONAL_HEAD);
+  const asms = ids(ROLE.ASM);
+  const salesExecs = ids(ROLE.SALES_EXECUTIVE);
+  const zoneIds = [...new Set(heads.flatMap((head) => (head.zoneId ? [head.zoneId] : [])))];
+
+  const [byZone, byAsm, bySe] = await Promise.all([
+    zoneIds.length > 0
+      ? prisma.user.groupBy({
+          by: ["zoneId", "roleId"],
+          where: {
+            zoneId: { in: zoneIds },
+            roleId: { in: [ROLE.ASM, ROLE.SALES_EXECUTIVE, ROLE.PARTNER] },
+            ...NOT_DEACTIVATED,
+          },
+          _count: { _all: true },
+        })
+      : [],
+    asms.length > 0
+      ? prisma.user.groupBy({
+          by: ["parentId", "roleId"],
+          where: {
+            parentId: { in: asms.map((asm) => asm.id) },
+            roleId: { in: [ROLE.SALES_EXECUTIVE, ROLE.PARTNER] },
+            ...NOT_DEACTIVATED,
+          },
+          _count: { _all: true },
+        })
+      : [],
+    salesExecs.length > 0
+      ? prisma.partnerProfile.groupBy({
+          by: ["salesExecutiveId"],
+          where: {
+            salesExecutiveId: { in: salesExecs.map((se) => se.id) },
+            user: { roleId: ROLE.PARTNER, ...NOT_DEACTIVATED },
+          },
+          _count: { _all: true },
+        })
+      : [],
+  ]);
+
+  const zoneCount = (zoneId: string, roleId: number) =>
+    byZone.find((row) => row.zoneId === zoneId && row.roleId === roleId)?._count._all ?? 0;
+  const asmCount = (asmId: string, roleId: number) =>
+    byAsm.find((row) => row.parentId === asmId && row.roleId === roleId)?._count._all ?? 0;
+
+  const teams = new Map<string, TeamCounts | null>();
+  for (const user of users) {
+    switch (user.role.id) {
+      case ROLE.ZONAL_HEAD:
+        teams.set(
+          user.id,
+          user.zoneId
+            ? {
+                asms: zoneCount(user.zoneId, ROLE.ASM),
+                salesExecutives: zoneCount(user.zoneId, ROLE.SALES_EXECUTIVE),
+                partners: zoneCount(user.zoneId, ROLE.PARTNER),
+              }
+            : { asms: 0, salesExecutives: 0, partners: 0 }
+        );
+        break;
+      case ROLE.ASM:
+        teams.set(user.id, {
+          salesExecutives: asmCount(user.id, ROLE.SALES_EXECUTIVE),
+          partners: asmCount(user.id, ROLE.PARTNER),
+        });
+        break;
+      case ROLE.SALES_EXECUTIVE:
+        teams.set(user.id, {
+          partners: bySe.find((row) => row.salesExecutiveId === user.id)?._count._all ?? 0,
+        });
+        break;
+      default:
+        teams.set(user.id, null);
+    }
+  }
+  return teams;
 }
 
 /**

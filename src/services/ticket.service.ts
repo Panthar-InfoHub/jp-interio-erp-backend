@@ -69,11 +69,31 @@ function toPartnerTicket(row: PartnerTicketRow) {
   };
 }
 
-/** List rows: no long description, no photo links (count only). */
-function toPartnerTicketListItem({ description: _d, photoUrls, ...row }: PartnerTicketRow) {
+/** Longest description preview on a list row, in characters (before the "…"). */
+const DESCRIPTION_PREVIEW_LENGTH = 120;
+
+/**
+ * A short, one-line start of the description for the Partner App's ticket cards (G29, DEC-330).
+ * Line breaks and repeated spaces become one space; a longer text is cut at the last word that
+ * fits and ends with "…". Counts characters, not UTF-16 units, so emoji are never split.
+ */
+function descriptionPreview(description: string): string {
+  const text = description.replace(/\s+/g, " ").trim();
+  const chars = Array.from(text);
+  if (chars.length <= DESCRIPTION_PREVIEW_LENGTH) return text;
+  const cut = chars.slice(0, DESCRIPTION_PREVIEW_LENGTH).join("");
+  const lastSpace = cut.lastIndexOf(" ");
+  // Cut at a word boundary unless that would throw away most of the text (one very long word).
+  const base = lastSpace >= DESCRIPTION_PREVIEW_LENGTH / 2 ? cut.slice(0, lastSpace) : cut;
+  return `${base.trimEnd()}…`;
+}
+
+/** List rows: a short description preview (not the full text), no photo links (count only). */
+function toPartnerTicketListItem({ description, photoUrls, ...row }: PartnerTicketRow) {
   return {
     ...row,
     categoryLabel: ticketCategoryLabel(row.category),
+    descriptionPreview: descriptionPreview(description),
     photoCount: photoUrls?.length ?? 0,
   };
 }

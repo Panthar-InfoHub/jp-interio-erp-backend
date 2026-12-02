@@ -993,7 +993,7 @@ open ──► in_progress ──► resolved      (open ──► resolved dire
 |---|---|---|
 | `GET /api/partner/tickets/categories` | Partner, `tickets.create` | The 6 categories with display names |
 | `POST /api/partner/tickets` | Partner, `tickets.create` | Raise a ticket (0–5 photos) |
-| `GET /api/partner/tickets` | Partner, `tickets.create` | My tickets, newest first, optional `status` |
+| `GET /api/partner/tickets` | Partner, `tickets.create` | My tickets, newest first, optional `status`; each row has a `descriptionPreview` (≤ 120 characters + "…", G29) |
 | `GET /api/partner/tickets/:id` | Partner, `tickets.create` | One own ticket; someone else's → 404 |
 | `GET /api/tickets` | Admin, `tickets.handle`, web | Queue: `status` = unfinished (default) / all / one status; `category`; `search` (ticket number, partner name, phone); `partnerId` (one partner, DEC-295); counts per status (over all tickets) |
 | `GET /api/tickets/categories` | Admin, `tickets.handle`, web | The 6 category codes + names, same as the partner endpoint (DEC-295) |

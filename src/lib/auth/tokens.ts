@@ -6,7 +6,7 @@ import type { AppType } from "../../generated/prisma/enums.js";
 import { getSetting } from "../../services/settings.service.js";
 
 /** Fixed in code: a security value, not a business setting (DEC-036). */
-export const ACCESS_TOKEN_MINUTES = 15;
+export const ACCESS_TOKEN_MINUTES = 7 * 24 * 60;
 
 const ISSUER = "jp-interio-api";
 const ALGORITHM = "HS256";

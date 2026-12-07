@@ -20,7 +20,8 @@ export const scan = asyncHandler<ValidatedRequest<typeof scanSchemas>>(async (re
   if (result.alreadyCounted) {
     sendSuccess(res, 200, result, "This scan was already counted");
   } else {
-    sendSuccess(res, 201, result, `${result.scan.points} points added`);
+    const { points } = result.scan;
+    sendSuccess(res, 201, result, `${points} ${points === 1 ? "point" : "points"} added`);
   }
 });
 

@@ -807,7 +807,7 @@ Read-only check of every wallet against its ledger (`src/services/reconcile.serv
 
 | Method & path | Permission | What it does |
 |---|---|---|
-| `POST /api/partner/scans` | `scans.create` + verified partner | Scan a code: 201 new (`N points added`), 200 retry (`This scan was already counted`) |
+| `POST /api/partner/scans` | `scans.create` + verified partner | Scan a code: 201 new (`N points added`, `1 point added` for 1), 200 retry (`This scan was already counted`) |
 | `GET /api/partner/scans` | `wallet.self` + verified partner | My scans: time, code, points, product; filters `from`, `to`, `productId`; `meta.totals` (scans, points) |
 | `GET /api/partners/:id/scans` | `scans.view` (scope) | A partner's scans: adds the batch; device ID and IP only for Admin and Sub-Admins (DEC-145) |
 

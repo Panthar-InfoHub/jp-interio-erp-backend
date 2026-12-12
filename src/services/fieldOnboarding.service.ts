@@ -38,17 +38,17 @@ async function owningAsm(actor: AuthUser): Promise<{ id: string; zoneId: string 
   throw new ForbiddenError("You need an active ASM above you to onboard partners.");
 }
 
-function phoneTaken(): AppError {
+export function phoneTaken(): AppError {
   return new AppError("This phone number is already registered.", 409, "PHONE_ALREADY_REGISTERED");
 }
 
-async function assertPhoneFree(phone: string): Promise<void> {
+export async function assertPhoneFree(phone: string): Promise<void> {
   const taken = await prisma.user.findUnique({ where: { phone }, select: { id: true } });
   if (taken) throw phoneTaken();
 }
 
 /** True for the database's "phone already exists" error (two creates in the same second). */
-function isPhoneUniqueError(error: unknown): boolean {
+export function isPhoneUniqueError(error: unknown): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
     return false;
   }
@@ -70,35 +70,48 @@ export async function verifyFieldOnboarding(actor: AuthUser, phone: string, code
 
   // The check above can pass for two staff at the same second; the database's unique
   // phone rule then stops the second one, which gets the same clear message (Module 5 T7).
-  const partnerId = await createFieldPartner(actor, asm, phone, otp).catch((error: unknown) => {
+  const partnerId = await createOnboardedPartner({
+    actor,
+    phone,
+    asmId: asm.id,
+    zoneId: asm.zoneId,
+    salesExecutiveId: actor.roleId === ROLE.SALES_EXECUTIVE ? actor.id : null,
+    via: "field_onboarding",
+    otp,
+  }).catch((error: unknown) => {
     throw isPhoneUniqueError(error) ? phoneTaken() : error;
   });
 
   return { partnerId, onboarding: await getOnboarding(partnerId) };
 }
 
-function createFieldPartner(
-  actor: AuthUser,
-  asm: { id: string; zoneId: string | null },
-  phone: string,
-  otp: Awaited<ReturnType<typeof checkOtp>>
-): Promise<string> {
+/**
+ * Creates a staff-onboarded partner's account (a draft at basic info), owned by an ASM:
+ * field onboarding (with the partner's OTP) and the web panel (Module 5W, DEC-341: no OTP).
+ * The caller has already checked the ASM / Sales Executive; the phone's unique rule in the
+ * database stops a second account for the same number.
+ */
+export function createOnboardedPartner(input: {
+  actor: AuthUser;
+  phone: string;
+  asmId: string;
+  zoneId: string | null;
+  salesExecutiveId: string | null;
+  via: "field_onboarding" | "admin_onboarding";
+  otp?: Awaited<ReturnType<typeof checkOtp>>;
+}): Promise<string> {
+  const { actor, phone, asmId, zoneId, salesExecutiveId, via, otp } = input;
   return prisma.$transaction(async (tx) => {
-    await useOtp(tx, otp);
+    if (otp) await useOtp(tx, otp);
 
     const created = await tx.user.create({
       data: {
         phone,
         roleId: ROLE.PARTNER,
-        parentId: asm.id,
+        parentId: asmId,
         // The zone is confirmed on the basic info page; it must be the ASM's (DEC-092).
-        zoneId: asm.zoneId,
-        partnerProfile: {
-          create: {
-            onboardedById: actor.id,
-            salesExecutiveId: actor.roleId === ROLE.SALES_EXECUTIVE ? actor.id : null,
-          },
-        },
+        zoneId,
+        partnerProfile: { create: { onboardedById: actor.id, salesExecutiveId } },
       },
       select: { id: true, status: true },
     });
@@ -111,9 +124,9 @@ function createFieldPartner(
         phone,
         roleId: ROLE.PARTNER,
         status: created.status,
-        via: "field_onboarding",
-        asmId: asm.id,
-        salesExecutiveId: actor.roleId === ROLE.SALES_EXECUTIVE ? actor.id : null,
+        via,
+        asmId,
+        salesExecutiveId,
       },
     });
     return created.id;

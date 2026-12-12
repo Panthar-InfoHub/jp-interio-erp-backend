@@ -615,6 +615,7 @@ Dealer / OEM:  basic info → firm details → payout account → KYC → submit
 | `POST /api/uploads/upload-link` | Partner, ASM, SE | A signed link to upload one KYC photo / PDF |
 | `GET /api/partner/onboarding`, `/zones`; `PUT /basic-info`, `/firm-details`, `/kyc`; `POST /payout-account`, `/submit` | Partner | Self sign-up steps |
 | `POST /api/field/onboarding/start`, `/verify`; `GET /drafts`, `/:partnerId`; the same steps under `/:partnerId/...` | ASM, SE | Field onboarding and "my drafts" |
+| `GET /api/partners/onboarding/staff-options?zoneId=`; `POST /api/partners/onboarding` (no OTP; ASM + optional SE); `GET /drafts`, `/:partnerId`; the same steps under `/:partnerId/...`; `POST /:partnerId/submit` (verified at once) | Admin, Sub-Admin (Partners & KYC) | Web panel onboarding, Module 5W (DEC-341) |
 | `GET /api/partner/status` | Partner | Which screen to show and whom to contact |
 | `PATCH /api/partner/profile`; `/api/partner/payout-accounts` (list, add, edit, set-default, remove) | Verified partner | My details and my bank / UPI accounts |
 | `GET /api/kyc/queue`, `GET /api/kyc/:id`; `POST /:id/approve`, `/:id/reject`, `/:id/undo-rejection` | ZH, Sub-Admin, Admin (undo: Admin) | The KYC queue |

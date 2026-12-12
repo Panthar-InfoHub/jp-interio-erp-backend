@@ -34,6 +34,11 @@ type UploadRule = {
   roles: readonly RoleId[];
   /** Also needed, if set: the user must hold this permission (checks Sub-Admin areas too). */
   capability?: Capability;
+  /**
+   * Like `capability`, but checked for staff only: partners pass without it (Module 5W,
+   * DEC-341: KYC files come from the partner, field staff and the web panel).
+   */
+  staffCapability?: Capability;
   /** File types allowed for this purpose. */
   contentTypes: readonly AllowedContentType[];
   /** Words for messages, e.g. "a PDF or an image (JPG, PNG, WebP, HEIC)". */
@@ -43,10 +48,14 @@ type UploadRule = {
 
 /** Each purpose: its folder, who may upload, which types, how big. */
 export const UPLOAD_PURPOSES = {
-  /** PAN / Aadhaar photos and the GST certificate: the partner (self sign-up) or field staff. */
+  /**
+   * PAN / Aadhaar photos and the GST certificate: the partner (self sign-up), field staff, or
+   * the Admin / Partners Sub-Admin onboarding from the web panel (Module 5W, DEC-341).
+   */
   kyc: {
     folder: "kyc",
-    roles: [ROLE.PARTNER, ROLE.ASM, ROLE.SALES_EXECUTIVE],
+    roles: [ROLE.PARTNER, ROLE.ASM, ROLE.SALES_EXECUTIVE, ROLE.ADMIN, ROLE.SUB_ADMIN],
+    staffCapability: "partners.onboard",
     contentTypes: [
       "application/pdf",
       "image/jpeg",

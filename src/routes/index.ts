@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { isProd } from "../config/env.js";
+import adminOnboardingRoutes from "./adminOnboarding.routes.js";
 import authRoutes from "./auth.routes.js";
 import brandRoutes from "./brand.routes.js";
 import catalogRoutes from "./catalog.routes.js";
@@ -37,6 +38,8 @@ router.use("/settings", settingsRoutes);
 router.use("/zones", zoneRoutes);
 router.use("/users", userRoutes);
 router.use("/team", teamRoutes);
+// Before "/partners", so "onboarding" is never read as a partner id (Module 5W).
+router.use("/partners/onboarding", adminOnboardingRoutes);
 router.use("/partners", partnerRoutes);
 router.use("/org", orgRoutes);
 router.use("/uploads", uploadRoutes);

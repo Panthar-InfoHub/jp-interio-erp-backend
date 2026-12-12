@@ -62,7 +62,7 @@ const profileSelect = {
   onboardedBy: { select: { id: true, name: true, phone: true } },
 } satisfies Prisma.PartnerProfileSelect;
 
-type OnboardingProfile = Prisma.PartnerProfileGetPayload<{ select: typeof profileSelect }>;
+export type OnboardingProfile = Prisma.PartnerProfileGetPayload<{ select: typeof profileSelect }>;
 
 const needsFirmDetails = (type: PartnerType | null) => type === "dealer" || type === "oem";
 
@@ -107,7 +107,8 @@ async function loadProfile(partnerId: string): Promise<OnboardingProfile> {
 /**
  * Who may fill in this onboarding, while it is not yet submitted:
  * - the partner themself, including finishing a draft field staff started (DEC-091);
- * - the ASM / Sales Executive who started it (T5).
+ * - the staff member who started it: an ASM / Sales Executive (T5) or the Admin / Partners
+ *   Sub-Admin from the web panel (Module 5W).
  * Both may save the current step; forward-only steps stop clashes (DEC-091).
  */
 async function loadForEditing(actor: AuthUser, partnerId: string): Promise<OnboardingProfile> {
@@ -269,6 +270,18 @@ export async function getOnboarding(partnerId: string) {
 
 // ---- Step 1: basic info (DEC-087, DEC-088) ----
 
+/** Why the zone was refused, in the words of whoever is filling in the form. */
+function zoneRefusal(roleId: number): string {
+  if (roleId === ROLE.PARTNER) {
+    return "Please pick the zone of the field staff who started your sign-up.";
+  }
+  // Web panel (Module 5W): the Admin / Sub-Admin picked the ASM, so the zone must be theirs.
+  if (roleId === ROLE.ADMIN || roleId === ROLE.SUB_ADMIN) {
+    return "The zone you picked is not the chosen ASM's zone.";
+  }
+  return "The zone you picked does not fall under your jurisdiction.";
+}
+
 export async function saveBasicInfo(actor: AuthUser, partnerId: string, input: BasicInfoInput) {
   const profile = await loadForEditing(actor, partnerId);
   await expectStep(profile, "basic_info");
@@ -285,13 +298,7 @@ export async function saveBasicInfo(actor: AuthUser, partnerId: string, input: B
   // Field onboarding: the owning ASM is already set, so the zone must be theirs (DEC-092).
   const owner = profile.user.parent;
   if (owner && owner.zoneId !== input.zoneId) {
-    throw new AppError(
-      actor.roleId === ROLE.PARTNER
-        ? "Please pick the zone of the field staff who started your sign-up."
-        : "The zone you picked does not fall under your jurisdiction.",
-      403,
-      "ZONE_NOT_ALLOWED"
-    );
+    throw new AppError(zoneRefusal(actor.roleId), 403, "ZONE_NOT_ALLOWED");
   }
 
   const next: OnboardingStep = needsFirmDetails(input.partnerType)
@@ -507,6 +514,20 @@ export async function saveKyc(actor: AuthUser, partnerId: string, input: KycInpu
 // ---- Step 5: submit for approval (DEC-073, DEC-074) ----
 
 export async function submitOnboarding(actor: AuthUser, partnerId: string) {
+  const profile = await checkReadyToSubmit(actor, partnerId);
+  await prisma.$transaction((tx) => submitInTx(tx, actor, profile));
+  return getOnboarding(partnerId);
+}
+
+/**
+ * Everything a submit checks before it writes: who may submit, the step, and that every
+ * required part is there. Returns the profile for `submitInTx`. Shared with the web panel's
+ * onboarding (Module 5W).
+ */
+export async function checkReadyToSubmit(
+  actor: AuthUser,
+  partnerId: string
+): Promise<OnboardingProfile> {
   const profile = await loadForEditing(actor, partnerId);
   await expectStep(profile, "submit");
 
@@ -526,26 +547,41 @@ export async function submitOnboarding(actor: AuthUser, partnerId: string) {
   if (missing.length > 0) {
     throw new ValidationError(`Please complete: ${missing.join(", ")}.`);
   }
+  return profile;
+}
 
+/**
+ * The submit itself, inside the caller's transaction: not_submitted → pending, the review
+ * row and the audit row. The web panel's onboarding approves in the same transaction
+ * (Module 5W, DEC-341) and marks the audit row with `via: "admin_onboarding"`.
+ */
+export async function submitInTx(
+  tx: Prisma.TransactionClient,
+  actor: AuthUser,
+  profile: OnboardingProfile,
+  via?: "admin_onboarding"
+): Promise<void> {
+  const partnerId = profile.userId;
   const now = new Date();
-  await prisma.$transaction(async (tx) => {
-    await advanceStep(tx, partnerId, ["kyc_documents"], {
-      kycState: "pending",
-      onboardingStep: "submitted",
-      submittedAt: now,
-      rejectionReason: null,
-    });
-    await tx.kycReview.create({
-      data: { partnerId, action: "submitted", actorId: actor.id },
-    });
-    await recordAudit(tx, {
-      actorId: actor.id,
-      action: "partner.onboarding_submit",
-      entity: { type: "partner", id: partnerId },
-      before: { kycState: "not_submitted" },
-      after: { kycState: "pending", submittedAt: now, zoneId: profile.user.zone?.id },
-    });
+  await advanceStep(tx, partnerId, ["kyc_documents"], {
+    kycState: "pending",
+    onboardingStep: "submitted",
+    submittedAt: now,
+    rejectionReason: null,
   });
-
-  return getOnboarding(partnerId);
+  await tx.kycReview.create({
+    data: { partnerId, action: "submitted", actorId: actor.id },
+  });
+  await recordAudit(tx, {
+    actorId: actor.id,
+    action: "partner.onboarding_submit",
+    entity: { type: "partner", id: partnerId },
+    before: { kycState: "not_submitted" },
+    after: {
+      kycState: "pending",
+      submittedAt: now,
+      zoneId: profile.user.zone?.id,
+      ...(via && { via }),
+    },
+  });
 }

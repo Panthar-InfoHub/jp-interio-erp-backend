@@ -7,6 +7,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "../config/env.js";
+import { ROLE } from "../config/roles.js";
 import {
   ALLOWED_CONTENT_TYPES,
   type AllowedContentType,
@@ -74,7 +75,10 @@ export async function createUploadLink(
   const rule = uploadRule(input.purpose);
   const allowed =
     (rule.roles as readonly number[]).includes(actor.roleId) &&
-    (!rule.capability || (await getPermissionScope(actor, rule.capability)) !== null);
+    (!rule.capability || (await getPermissionScope(actor, rule.capability)) !== null) &&
+    (!rule.staffCapability ||
+      actor.roleId === ROLE.PARTNER ||
+      (await getPermissionScope(actor, rule.staffCapability)) !== null);
   if (!allowed) throw new ForbiddenError("You cannot upload files for this.");
   // The validator already checks these; repeated here so the service is safe on its own.
   if (!rule.contentTypes.includes(input.contentType)) {

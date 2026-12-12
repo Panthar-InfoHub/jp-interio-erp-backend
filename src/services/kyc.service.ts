@@ -239,38 +239,66 @@ export async function approve(
     );
   }
 
-  const now = new Date();
-  await prisma.$transaction(async (tx) => {
-    await moveState(
-      tx,
-      partnerId,
-      "pending",
-      { kycState: "verified", reviewedAt: now, rejectionReason: null },
-      NOT_PENDING
-    );
-    if (pickedAsmId) {
-      await tx.user.update({ where: { id: partnerId }, data: { parentId: pickedAsmId } });
-    }
-    await tx.kycReview.create({
-      data: { partnerId, action: "approved", actorId: actor.id, assignedAsmId: pickedAsmId },
-    });
-    // Module 8: open the points wallet in the same transaction (DEC-132). No separate audit.
-    const walletOpened = await openWallet(tx, partnerId);
-    await recordAudit(tx, {
-      actorId: actor.id,
-      action: "partner.kyc_approve",
-      entity: { type: "partner", id: partnerId },
-      before: { kycState: "pending", asmId: base.user.parentId },
-      after: {
-        kycState: "verified",
-        asmId: pickedAsmId ?? base.user.parentId,
-        reviewedAt: now,
-        walletOpened,
-      },
-    });
-  });
+  await prisma.$transaction((tx) =>
+    approveInTx(tx, actor, partnerId, {
+      currentAsmId: base.user.parentId,
+      pickedAsmId,
+      via: "kyc_review",
+    })
+  );
 
   return getForReview(actor, scope, partnerId);
+}
+
+/**
+ * The approval itself, inside the caller's transaction: pending → verified, the review row,
+ * the empty points wallet (DEC-132) and the audit row. Used by the KYC queue (`approve`) and
+ * by the web panel's onboarding, which approves at submit (Module 5W, DEC-341).
+ * Guarded on the state: a partner that is not pending any more is refused.
+ */
+export async function approveInTx(
+  tx: Prisma.TransactionClient,
+  actor: AuthUser,
+  partnerId: string,
+  options: {
+    /** The partner's ASM now (`null` for a self sign-up). */
+    currentAsmId: string | null;
+    /** The ASM picked by the checker for a self sign-up; else `null`. */
+    pickedAsmId: string | null;
+    via: "kyc_review" | "admin_onboarding";
+  }
+): Promise<void> {
+  const { currentAsmId, pickedAsmId, via } = options;
+  const now = new Date();
+  await moveState(
+    tx,
+    partnerId,
+    "pending",
+    { kycState: "verified", reviewedAt: now, rejectionReason: null },
+    NOT_PENDING
+  );
+  if (pickedAsmId) {
+    await tx.user.update({ where: { id: partnerId }, data: { parentId: pickedAsmId } });
+  }
+  await tx.kycReview.create({
+    data: { partnerId, action: "approved", actorId: actor.id, assignedAsmId: pickedAsmId },
+  });
+  // Module 8: open the points wallet in the same transaction (DEC-132). No separate audit.
+  const walletOpened = await openWallet(tx, partnerId);
+  await recordAudit(tx, {
+    actorId: actor.id,
+    action: "partner.kyc_approve",
+    entity: { type: "partner", id: partnerId },
+    before: { kycState: "pending", asmId: currentAsmId },
+    after: {
+      kycState: "verified",
+      asmId: pickedAsmId ?? currentAsmId,
+      reviewedAt: now,
+      walletOpened,
+      // Only the web panel's onboarding marks itself (Module 5W).
+      ...(via === "admin_onboarding" && { via }),
+    },
+  });
 }
 
 export async function reject(

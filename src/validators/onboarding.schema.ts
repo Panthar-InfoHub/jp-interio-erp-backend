@@ -147,6 +147,23 @@ export const fieldPayoutAccountSchemas = {
 } satisfies RequestSchemas;
 export const fieldKycSchemas = { params: partnerParams, ...kycSchemas } satisfies RequestSchemas;
 
+// ---- Web panel onboarding by the Admin / Partners Sub-Admin (Module 5W, DEC-341) ----
+
+/** POST /api/partners/onboarding — no OTP; the ASM (and optionally an SE) is picked here. */
+export const adminStartSchemas = {
+  body: z.strictObject({
+    phone: phoneSchema,
+    asmId: z.uuid("Pick an ASM"),
+    salesExecutiveId: z.uuid("Invalid Sales Executive id").nullable().optional(),
+  }),
+} satisfies RequestSchemas;
+
+/** GET /api/partners/onboarding/staff-options?zoneId= — the ASM / Sales Executive pickers. */
+export const staffOptionsSchemas = {
+  query: z.object({ zoneId: z.uuid("Pick a zone") }),
+} satisfies RequestSchemas;
+
+export type AdminStartInput = z.output<typeof adminStartSchemas.body>;
 export type BasicInfoInput = z.output<typeof basicInfoSchemas.body>;
 export type FirmDetailsInput = z.output<typeof firmDetailsSchemas.body>;
 export type KycInput = z.output<typeof kycSchemas.body>;

@@ -65,6 +65,9 @@ const ADMIN: RoleMatrix = {
   "dashboard.view": "full",
   "reports.view": "full",
   "fraud.review": "full",
+  "leads.view": "full",
+  "leads.manage": "full",
+  "leads.import": "full",
 };
 
 /**

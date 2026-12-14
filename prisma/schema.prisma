@@ -489,6 +489,13 @@ model User {
   taskPhotosUploaded    TaskPhoto[]
   ticketsRaised         SupportTicket[]       @relation("TicketPartner")
   ticketsUpdated        SupportTicket[]       @relation("TicketUpdatedBy")
+  // Leads (Module 19, DEC-343, DEC-344).
+  leadConvertedFrom     Lead?                 @relation("LeadPartner")
+  leadsCreated          Lead[]                @relation("LeadCreatedBy")
+  leadsArchived         Lead[]                @relation("LeadArchivedBy")
+  leadVisitsCreated     LeadVisit[]           @relation("LeadVisitCreatedBy")
+  leadStatusChanges     LeadStatusChange[]    @relation("LeadStatusActor")
+  leadImportsUploaded   LeadImport[]          @relation("LeadImportUploadedBy")
 
   @@index([roleId])
   @@index([parentId])
@@ -1418,4 +1425,134 @@ model Session {
   // A user's active sessions (one-device rule, "my devices", logout-all).
   @@index([userId, revokedAt])
   @@map("sessions")
+}
+
+// ---- Leads (Module 19, DEC-343, DEC-344) ----
+
+enum LeadStatus {
+  new
+  contacted
+  interested
+  not_interested
+  /// Only through Convert + Add partner's "Add & verify"; final (DEC-344).
+  converted
+
+  @@map("lead_status")
+}
+
+enum LeadSource {
+  /// From a CSV upload.
+  upload
+  /// Typed in the panel.
+  manual
+
+  @@map("lead_source")
+}
+
+/// One dealer / distributor from the sales team's sheet, identified by phone (DEC-343).
+model Lead {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  /// "91" + 10 digits, like users.phone (utils/phone.ts). One lead per phone.
+  phone           String     @unique @db.VarChar(15)
+  /// The first row's name, as written (firm, town, owner and notes together, DEC-344).
+  name            String     @db.VarChar(300)
+  note            String?    @db.VarChar(1000)
+  status          LeadStatus @default(new)
+  statusChangedAt DateTime?  @map("status_changed_at") @db.Timestamptz(3)
+  source          LeadSource
+  /// Kept in step with the visits, for sorting and filtering the list.
+  visitCount      Int        @default(0) @map("visit_count")
+  firstVisitOn    DateTime?  @map("first_visit_on") @db.Date
+  lastVisitOn     DateTime?  @map("last_visit_on") @db.Date
+  lastSalesperson String?    @map("last_salesperson") @db.VarChar(100)
+  /// Convert: the partner account made from this lead (linked when Add partner starts).
+  partnerId       String?    @unique @map("partner_id") @db.Uuid
+  convertedAt     DateTime?  @map("converted_at") @db.Timestamptz(3)
+  archivedAt      DateTime?  @map("archived_at") @db.Timestamptz(3)
+  archivedById    String?    @map("archived_by") @db.Uuid
+  createdById     String     @map("created_by") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  partner       User?              @relation("LeadPartner", fields: [partnerId], references: [id])
+  createdBy     User               @relation("LeadCreatedBy", fields: [createdById], references: [id])
+  archivedBy    User?              @relation("LeadArchivedBy", fields: [archivedById], references: [id])
+  visits        LeadVisit[]
+  statusChanges LeadStatusChange[]
+
+  @@index([status, lastVisitOn])
+  @@index([archivedAt, lastVisitOn])
+  @@index([lastSalesperson])
+  @@map("leads")
+}
+
+/// One visit of a lead: a sheet row, or typed in the panel. Insert-only.
+model LeadVisit {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  leadId         String     @map("lead_id") @db.Uuid
+  visitedOn      DateTime   @map("visited_on") @db.Date
+  salesperson    String     @db.VarChar(100)
+  /// Lower case, single spaces: the "same visit" rule (phone + date + salesperson, DEC-344).
+  salespersonKey String     @map("salesperson_key") @db.VarChar(100)
+  /// The dealer name exactly as written in this row (spellings differ, DEC-344).
+  nameAsWritten  String     @map("name_as_written") @db.VarChar(300)
+  note           String?    @db.VarChar(1000)
+  source         LeadSource
+  importId       String?    @map("import_id") @db.Uuid
+  /// The row's line in the uploaded file.
+  rowNumber      Int?       @map("row_number")
+  createdById    String     @map("created_by") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lead      Lead        @relation(fields: [leadId], references: [id])
+  import    LeadImport? @relation(fields: [importId], references: [id])
+  createdBy User        @relation("LeadVisitCreatedBy", fields: [createdById], references: [id])
+
+  @@unique([leadId, visitedOn, salespersonKey])
+  @@index([leadId, visitedOn])
+  @@index([importId])
+  @@map("lead_visits")
+}
+
+/// Every status change of a lead, insert-only (DEC-344).
+model LeadStatusChange {
+  id         String      @id @default(uuid(7)) @db.Uuid
+  leadId     String      @map("lead_id") @db.Uuid
+  fromStatus LeadStatus? @map("from_status")
+  toStatus   LeadStatus  @map("to_status")
+  note       String?     @db.VarChar(500)
+  actorId    String      @map("actor_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lead  Lead @relation(fields: [leadId], references: [id])
+  actor User @relation("LeadStatusActor", fields: [actorId], references: [id])
+
+  @@index([leadId, createdAt])
+  @@map("lead_status_changes")
+}
+
+/// One CSV upload and its result: the Uploads list (DEC-344).
+model LeadImport {
+  id               String @id @default(uuid(7)) @db.Uuid
+  fileName         String @map("file_name") @db.VarChar(255)
+  uploadedById     String @map("uploaded_by") @db.Uuid
+  rowsReceived     Int    @map("rows_received")
+  leadsAdded       Int    @map("leads_added")
+  visitsAdded      Int    @map("visits_added")
+  /// Already recorded (or twice in the same file).
+  rowsSkipped      Int    @map("rows_skipped")
+  rowsWithProblems Int    @map("rows_with_problems")
+  /// [{ row, serialNo, message }]: the rows that were not imported.
+  problems         Json
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  uploadedBy User        @relation("LeadImportUploadedBy", fields: [uploadedById], references: [id])
+  visits     LeadVisit[]
+
+  @@index([createdAt])
+  @@map("lead_imports")
 }

@@ -11,6 +11,7 @@ import {
   phoneTaken,
 } from "./fieldOnboarding.service.js";
 import { approveInTx } from "./kyc.service.js";
+import { convertLinkedLeadInTx, linkLeadInTx, prepareConvert } from "./leadConvert.service.js";
 import { checkReadyToSubmit, getOnboarding, submitInTx } from "./onboarding.service.js";
 
 /**
@@ -56,7 +57,10 @@ export async function listStaffOptions(zoneId: string) {
 
 /** Step A: creates the partner's account (a draft at basic info), owned by the picked ASM. */
 export async function startAdminOnboarding(actor: AuthUser, input: AdminStartInput) {
-  await assertPhoneFree(input.phone);
+  // Convert (Module 19, DEC-344): the lead's phone, locked; the lead is linked below.
+  const lead = input.leadId ? await prepareConvert(input.leadId, input.phone) : null;
+  const phone = lead ? lead.phone : (input.phone as string);
+  await assertPhoneFree(phone);
 
   const asm = await prisma.user.findUnique({
     where: { id: input.asmId },
@@ -90,11 +94,12 @@ export async function startAdminOnboarding(actor: AuthUser, input: AdminStartInp
   // stops the second one, which gets the same clear message.
   const partnerId = await createOnboardedPartner({
     actor,
-    phone: input.phone,
+    phone,
     asmId: input.asmId,
     zoneId: asm.zoneId,
     salesExecutiveId,
     via: "admin_onboarding",
+    ...(lead && { afterCreate: (tx, partnerId) => linkLeadInTx(tx, actor, lead, partnerId) }),
   }).catch((error: unknown) => {
     throw isPhoneUniqueError(error) ? phoneTaken() : error;
   });
@@ -143,6 +148,8 @@ export async function submitAdminOnboarding(actor: AuthUser, partnerId: string) 
       pickedAsmId: null,
       via: "admin_onboarding",
     });
+    // Convert (Module 19): a lead linked to this partner becomes Converted.
+    await convertLinkedLeadInTx(tx, actor, partnerId);
   });
 
   return getOnboarding(partnerId);

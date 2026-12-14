@@ -151,11 +151,19 @@ export const fieldKycSchemas = { params: partnerParams, ...kycSchemas } satisfie
 
 /** POST /api/partners/onboarding — no OTP; the ASM (and optionally an SE) is picked here. */
 export const adminStartSchemas = {
-  body: z.strictObject({
-    phone: phoneSchema,
-    asmId: z.uuid("Pick an ASM"),
-    salesExecutiveId: z.uuid("Invalid Sales Executive id").nullable().optional(),
-  }),
+  body: z
+    .strictObject({
+      /** Required, unless `leadId` is sent: then the lead's phone is used (Module 19). */
+      phone: phoneSchema.optional(),
+      asmId: z.uuid("Pick an ASM"),
+      salesExecutiveId: z.uuid("Invalid Sales Executive id").nullable().optional(),
+      /** Convert: the sales lead this partner is made from (DEC-344). */
+      leadId: z.uuid("Invalid lead id").optional(),
+    })
+    .refine((body) => body.phone !== undefined || body.leadId !== undefined, {
+      path: ["phone"],
+      message: "Enter a valid 10-digit Indian mobile number",
+    }),
 } satisfies RequestSchemas;
 
 /** GET /api/partners/onboarding/staff-options?zoneId= — the ASM / Sales Executive pickers. */

@@ -99,8 +99,10 @@ export function createOnboardedPartner(input: {
   salesExecutiveId: string | null;
   via: "field_onboarding" | "admin_onboarding";
   otp?: Awaited<ReturnType<typeof checkOtp>>;
+  /** Runs in the same transaction after the account is made (Convert links its lead, Module 19). */
+  afterCreate?: (tx: Prisma.TransactionClient, partnerId: string) => Promise<void>;
 }): Promise<string> {
-  const { actor, phone, asmId, zoneId, salesExecutiveId, via, otp } = input;
+  const { actor, phone, asmId, zoneId, salesExecutiveId, via, otp, afterCreate } = input;
   return prisma.$transaction(async (tx) => {
     if (otp) await useOtp(tx, otp);
 
@@ -129,6 +131,7 @@ export function createOnboardedPartner(input: {
         salesExecutiveId,
       },
     });
+    if (afterCreate) await afterCreate(tx, created.id);
     return created.id;
   });
 }

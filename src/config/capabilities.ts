@@ -184,6 +184,18 @@ export const CAPABILITIES = {
     description: "Update and complete my own task, with photo proof",
   },
 
+  // ---- Sales leads (Module 19, DEC-343, DEC-344): dealers from the sales team's sheet. Not
+  // partner requests (DEC-157's "leads"): those stay "requests.*". ----
+  "leads.view": {
+    subAdmin: "every_area",
+    description: "Sales leads: list, one lead, salespeople, the uploads list",
+  },
+  "leads.manage": {
+    subAdmin: "every_area",
+    description: "Sales leads: add a lead or visit, status, edit name / note, archive",
+  },
+  "leads.import": { subAdmin: "never", description: "Upload the sales leads sheet (CSV)" },
+
   // ---- Notifications, support, dashboards and fraud (Modules 14–17) ----
   "notifications.manage": { subAdmin: "never", description: "Edit message templates" },
   "tickets.create": {

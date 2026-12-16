@@ -5,6 +5,8 @@ import { requireAuth, requireRole } from "../middlewares/auth.js";
 import { requirePermission } from "../middlewares/permission.js";
 import { validate } from "../middlewares/validate.js";
 import {
+  makeAdminSchemas,
+  makeSubAdminSchemas,
   createUserSchemas,
   listUsersSchemas,
   pickerSchemas,
@@ -67,5 +69,19 @@ router.post("/:id/reactivate", validate(userIdSchemas), userController.reactivat
 
 // Move a Sales Executive or an ASM (DEC-066). Permission by role, checked in the service.
 router.post("/:id/transfer", validate(transferUserSchemas), userController.transfer);
+
+// Sub-Admin ↔ Admin (Module 20, DEC-347): Admins only (the Admin-only `sub_admins.manage`).
+router.post(
+  "/:id/make-admin",
+  requirePermission("sub_admins.manage"),
+  validate(makeAdminSchemas),
+  userController.makeAdmin
+);
+router.post(
+  "/:id/make-sub-admin",
+  requirePermission("sub_admins.manage"),
+  validate(makeSubAdminSchemas),
+  userController.makeSubAdmin
+);
 
 export default router;

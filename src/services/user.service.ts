@@ -491,12 +491,22 @@ export async function getUser(me: AuthUser, scope: PermissionScope, id: string) 
   );
 
   const { roleId, zoneId, ...rest } = user;
-  const [counts, taskCounts] = await Promise.all([
+  const [counts, taskCounts, manageSubAdmins] = await Promise.all([
     countTeam({ id, roleId, zoneId }),
     taskCountsFor([id]),
+    getPermissionScope(me, "sub_admins.manage"),
   ]);
+  // Sub-Admin ↔ Admin (Module 20, DEC-347): which of the two buttons the panel shows. The
+  // calls check everything again (role, status, open tasks, last Admin).
+  const roleChange = manageSubAdmins !== null && rest.status === "active";
   // Task numbers for the profile (DEC-184): pending, overdue, given by them and still open.
-  return { ...toStaff(rest), counts, tasks: taskCounts.get(id) };
+  return {
+    ...toStaff(rest),
+    counts,
+    tasks: taskCounts.get(id),
+    canMakeAdmin: roleChange && roleId === ROLE.SUB_ADMIN,
+    canMakeSubAdmin: roleChange && roleId === ROLE.ADMIN && id !== me.id,
+  };
 }
 
 /**

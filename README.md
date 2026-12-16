@@ -574,6 +574,7 @@ Admin ─┬─ Sub-Admins (no zone; work by areas)
 | `PATCH /api/users/me` | Any staff | My own name and email (never the phone) |
 | `POST /api/users/:id/deactivate`, `/reactivate` | By role (see DEC-065) | SE → partners go back to the ASM |
 | `POST /api/users/:id/transfer` | SE: Zonal Head / Admin; ASM: Admin | `{ asmId }` or `{ zoneId }` |
+| `POST /api/users/:id/make-admin`, `/make-sub-admin` | Admin | Sub-Admin ↔ Admin (Module 20, DEC-347); `{ areas }` on make-sub-admin; never yourself; one Admin always stays |
 | `GET /api/team` | ASM | My Sales Executives with partner counts |
 | `POST /api/partners/:id/assign-sales-executive`, `/unassign-sales-executive` | ASM | Who looks after the partner |
 | `POST /api/partners/:id/transfer` | Zonal Head, Admin | Move a partner to another ASM (SE cleared) |

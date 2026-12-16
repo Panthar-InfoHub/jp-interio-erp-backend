@@ -1,12 +1,15 @@
 import { getAuthUser } from "../middlewares/auth.js";
 import { getScope } from "../middlewares/permission.js";
 import type { ValidatedRequest } from "../middlewares/validate.js";
+import * as roleChangeService from "../services/roleChange.service.js";
 import * as userService from "../services/user.service.js";
 import { sendSuccess } from "../utils/apiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import type {
   createUserSchemas,
   listUsersSchemas,
+  makeAdminSchemas,
+  makeSubAdminSchemas,
   pickerSchemas,
   transferUserSchemas,
   updateMeSchemas,
@@ -93,3 +96,23 @@ export const transfer = asyncHandler<ValidatedRequest<typeof transferUserSchemas
 export const get = asyncHandler<ValidatedRequest<typeof userIdSchemas>>(async (req, res) => {
   sendSuccess(res, 200, await userService.getUser(getAuthUser(req), getScope(req), req.params.id));
 });
+
+/** POST /api/users/:id/make-admin — a Sub-Admin becomes an Admin (Module 20, DEC-347). */
+export const makeAdmin = asyncHandler<ValidatedRequest<typeof makeAdminSchemas>>(
+  async (req, res) => {
+    const { message, user } = await roleChangeService.makeAdmin(getAuthUser(req), req.params.id);
+    sendSuccess(res, 200, user, message);
+  }
+);
+
+/** POST /api/users/:id/make-sub-admin — another Admin becomes a Sub-Admin (DEC-347). */
+export const makeSubAdmin = asyncHandler<ValidatedRequest<typeof makeSubAdminSchemas>>(
+  async (req, res) => {
+    const { message, user } = await roleChangeService.makeSubAdmin(
+      getAuthUser(req),
+      req.params.id,
+      req.body
+    );
+    sendSuccess(res, 200, user, message);
+  }
+);

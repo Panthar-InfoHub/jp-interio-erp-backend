@@ -130,3 +130,20 @@ export type UpdateMeInput = z.output<typeof updateMeSchemas.body>;
 
 export type ListUsersQuery = z.output<typeof listUsersSchemas.query>;
 export type PickerQuery = z.output<typeof pickerSchemas.query>;
+
+// ---- Module 20: Sub-Admin ↔ Admin (DEC-347) ----
+
+/** POST /users/:id/make-admin — no body. */
+export const makeAdminSchemas = { params: idParams };
+
+/** POST /users/:id/make-sub-admin — the areas the person keeps as a Sub-Admin (none allowed). */
+export const makeSubAdminSchemas = {
+  params: idParams,
+  body: z.strictObject({
+    areas: z
+      .array(z.enum(SubAdminArea, "Unknown area"))
+      .max(Object.keys(SubAdminArea).length)
+      .refine((areas) => new Set(areas).size === areas.length, "Each area only once"),
+  }),
+};
+export type MakeSubAdminInput = z.output<typeof makeSubAdminSchemas.body>;
